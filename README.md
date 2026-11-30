@@ -1,10 +1,8 @@
-# Local IT Helpdesk Agent
+# Local RAG Lab
 
-**A local-first support triage agent that searches runbooks, asks for missing details, and returns safe, cited troubleshooting guidance.**
+**A local-first document question-answering service with hybrid retrieval, cited answers, and an evaluation harness.**
 
-The agent investigates a support issue through a bounded loop of local tools: list runbooks, search for evidence, and read a matching section. It can ask the user for missing details, cite the exact runbook lines, or recommend escalation. Its tools are read-only: it cannot run commands, change devices, create tickets, or contact people. Models run through [Ollama](https://ollama.com/); no hosted inference API or API key is required.
-
-The repository also includes a document Q&A baseline, hybrid retrieval, and a small evaluation harness so the agent can be compared with a direct RAG workflow.
+This project demonstrates an end-to-end GenAI delivery path: ingest customer-style documents, retrieve evidence, generate a structured answer, return traceable citations, expose the workflow through an API, and measure retrieval and abstention behavior. Models run through [Ollama](https://ollama.com/); no hosted inference API or API key is required.
 
 ## What it does
 
@@ -15,23 +13,25 @@ The repository also includes a document Q&A baseline, hybrid retrieval, and a sm
 - Uses JSON Schema constrained output and validates citations against retrieved source labels.
 - Asks the model to abstain when the evidence is insufficient and treats document text as untrusted input.
 - Offers both a command-line interface and a FastAPI HTTP API.
-- Uses Ollama function calling in a bounded agent loop with an inspectable tool trace.
-- Provides IT troubleshooting examples for sign-in, connectivity, device performance, and security incidents.
 - Includes a small benchmark for source retrieval and answerability/abstention behavior.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    U[Support issue] --> M[Local Ollama model]
-    M -->|tool call| P[Python tool allowlist]
-    P --> L[Local runbooks]
-    L -->|evidence + source lines| M
-    M --> V[Schema and citation validation]
-    V --> R[Questions, safe checks, escalation, citations]
+    A[Markdown / text files] --> B[Heading-aware chunker]
+    B --> C[BM25 ranking]
+    B --> D[Ollama embeddings]
+    D --> E[SQLite embedding cache]
+    C --> F[Hybrid rank fusion]
+    E --> F
+    F --> G[Top evidence passages]
+    G --> H[Local chat model]
+    H --> I[Schema and citation validation]
+    I --> J[CLI / FastAPI response]
 ```
 
-The agent retrieves with BM25 and makes no embedding download necessary. The separate document Q&A baseline retains semantic search and hybrid rank fusion for comparison. Retrieval scores are ranking signals, **not** probabilities of answer correctness.
+The BM25 baseline is intentionally retained so you can compare lexical matching with semantic search. Hybrid ranking uses reciprocal-rank fusion instead of adding unlike raw scores. The returned score is a ranking signal, **not** a probability of answer correctness.
 
 For EmbeddingGemma, query and document inputs use the model card's retrieval prompt format, including the section title for each document passage. See the [EmbeddingGemma retrieval prompt guidance](https://gemma.ai/models/embeddinggemma/model-card-v1/).
 
@@ -39,7 +39,7 @@ For EmbeddingGemma, query and document inputs use the model card's retrieval pro
 
 - Python 3.10+
 - [Ollama](https://ollama.com/download) running locally
-- `qwen2.5:3b` for answer generation and tool calling
+- `qwen2.5:3b` for answer generation
 - `embeddinggemma` for semantic or hybrid retrieval
 
 Pull the models once:
@@ -55,7 +55,7 @@ The embedding model is about 300M parameters and is a separate local download. K
 
 ```bash
 git clone <your-repository-url>
-cd local-first-RAG-assistant
+cd local-rag-lab
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
@@ -66,14 +66,6 @@ Ask a question with the BM25 keyword baseline:
 ```bash
 python ask_docs.py "How many working days before planned time off should I ask?"
 ```
-
-Triage a support issue with the agent:
-
-```bash
-python agent.py "My work laptop is slow and the browser keeps freezing."
-```
-
-The agent may list runbooks, search for relevant evidence, then read a matching section before answering. Its JSON response includes clarifying questions, supported checks, escalation status, source line locations, and a trace of each tool call. The agent can only read local Markdown/text runbooks, has a five-turn/eight-call limit, and has no ticketing or machine-control tools.
 
 For a plain model call without document retrieval:
 
@@ -118,14 +110,6 @@ curl -X POST http://127.0.0.1:8000/query \
 
 The API intentionally has no authentication layer and is configured for local development. Keep it bound to `127.0.0.1`; do not expose it to a network as-is.
 
-Triage a request using the runbooks in `RAG_DOCS_DIR`:
-
-```bash
-curl -X POST http://127.0.0.1:8000/triage \
-  -H 'Content-Type: application/json' \
-  -d '{"issue":"My work laptop is slow and the browser keeps freezing."}'
-```
-
 ## Evaluate retrieval and abstention
 
 The benchmark contains answerable questions, wording variations, and questions whose answers are absent from the sample documents.
@@ -133,7 +117,6 @@ The benchmark contains answerable questions, wording variations, and questions w
 ```bash
 python evaluate.py --retrieval keyword --top-k 2
 python evaluate.py --retrieval hybrid --top-k 2 --output results/hybrid.json
-python evaluate_agent.py --output results/agent-report.json
 ```
 
 The report includes:
@@ -186,9 +169,5 @@ Use only claims you can explain and demonstrate. Suggested bullets:
 
 - Built a local-first RAG service in Python with heading-aware document chunking, BM25 and embedding retrieval, hybrid rank fusion, cached vectors, and citation-linked answers.
 - Exposed document Q&A through FastAPI and created an evaluation harness reporting section-level Recall@k and abstention precision/recall across answerable, paraphrased, and unsupported questions.
-- Implemented a local IT support agent with an Ollama tool-calling loop, three allowlisted read-only runbook tools, strict source-ID validation, escalation guidance, and a bounded execution trace.
 
 Before adding performance numbers to a résumé, run the benchmark on a representative corpus, inspect every failure, and report the model, dataset size, retrieval mode, and top-k setting alongside the metric.
-
-See [agent design and safety boundaries](docs/agent-design.md) before connecting approved internal runbooks or a ticketing system.
-The [agent evaluation notes](docs/agent-evaluation.md) describe the limits of the included five-case regression set.
