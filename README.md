@@ -163,11 +163,4 @@ Run the unit suite with Python's standard library test runner:
 python -m unittest discover -s tests -v
 ```
 
-## Resume-ready project summary
 
-Use only claims you can explain and demonstrate. Suggested bullets:
-
-- Built a local-first RAG service in Python with heading-aware document chunking, BM25 and embedding retrieval, hybrid rank fusion, cached vectors, and citation-linked answers.
-- Exposed document Q&A through FastAPI and created an evaluation harness reporting section-level Recall@k and abstention precision/recall across answerable, paraphrased, and unsupported questions.
-
-Before adding performance numbers to a résumé, run the benchmark on a representative corpus, inspect every failure, and report the model, dataset size, retrieval mode, and top-k setting alongside the metric.
